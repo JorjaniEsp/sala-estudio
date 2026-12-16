@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#101318">
+<title>Sala de estudio</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="estilo.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<form id="entrada">
+  <h1>Sala de estudio</h1>
+  <label>Tu nombre <input id="nombre" required maxlength="30" autocomplete="nickname"></label>
+  <label>Clave <input id="clave" type="password" required autocomplete="current-password"></label>
+  <label class="fila"><input id="visor" type="checkbox"> Este aparato es solo pantalla (sin micrófono ni sonido)</label>
+  <button class="principal">Entrar</button>
+  <p id="error" role="alert"></p>
+</form>
+
+<main id="sala" hidden>
+  <header id="arriba">
+    <span id="punto" aria-hidden="true"></span>
+    <span id="estado" role="status">Conectando…</span>
+    <span id="datos" title="Datos usados en esta sesión">0 MB</span>
+  </header>
+
+  <div id="centro">
+    <section id="escenario" aria-label="Pantalla compartida">
+      <nav id="pestanas" hidden></nav>
+      <div id="pantallas"></div>
+      <div id="vacio">
+        <p id="vacio-titulo">Nadie está compartiendo</p>
+        <p id="vacio-ayuda"></p>
+      </div>
+      <div id="zoom" hidden>
+        <button id="menos" class="solo-mouse" aria-label="Alejar">−</button>
+        <button id="ajustar">Ajustar</button>
+        <button id="mas" class="solo-mouse" aria-label="Acercar">+</button>
+        <button id="flotante" hidden>Flotante</button>
+        <button id="completa">Pantalla completa</button>
+      </div>
+    </section>
+
+    <aside id="chat" aria-label="Chat de código">
+      <header><strong>Chat de código</strong><button id="cerrar-chat" type="button" aria-label="Cerrar chat">✕</button></header>
+      <div id="mensajes"><p class="guia">Pega código, una imagen o arrastra un archivo.</p></div>
+      <form id="envio">
+        <textarea id="texto" rows="3" placeholder="Pega código aquí" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Código para enviar"></textarea>
+        <div class="fila">
+          <label class="boton">Archivo<input id="archivo" type="file" hidden></label>
+          <button class="principal">Enviar</button>
+        </div>
+      </form>
+    </aside>
+  </div>
+
+  <div id="avisos" aria-live="polite"></div>
+
+  <footer id="barra">
+    <button id="mic"><i aria-hidden="true">🎤</i><span>Micrófono</span></button>
+    <button id="compartir"><i aria-hidden="true">🖥️</i><span>Compartir</span></button>
+    <button id="captura" hidden><i aria-hidden="true">📸</i><span>Captura</span></button>
+    <button id="abrir-chat"><i aria-hidden="true">💬</i><span>Chat</span><b id="nuevos" hidden></b></button>
+    <button id="abrir-opciones"><i aria-hidden="true">⚙️</i><span>Opciones</span></button>
+  </footer>
+
+  <div id="opciones" hidden>
+    <label>Calidad de lo que compartes
+      <select id="calidad">
+        <option value="nitido">Nítido</option>
+        <option value="ahorro">Señal mala</option>
+      </select>
+    </label>
+    <label class="fila"><input id="recibir" type="checkbox" checked> Ver pantallas</label>
+    <p id="diagnostico"></p>
+    <button id="salir" type="button">Salir de la sala</button>
+  </div>
+</main>
+</body>
+</html>

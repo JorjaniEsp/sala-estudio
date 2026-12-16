@@ -1,0 +1,63 @@
+# Sala de estudio
+
+Sala privada para estudiar a distancia: voz, compartir pantalla con el código nítido y chat para pegar código o archivos.
+Todo viaja directo entre los aparatos; el servidor solo los presenta.
+
+## Estructura
+
+```
+src/worker.ts        Servidor (Cloudflare): clave, máximo 4 aparatos, bloqueo tras 5 fallos, TURN
+public/index.html    La página
+public/estilo.css    Estilos (laptop, celular vertical y horizontal)
+public/js/
+  main.js            Entrada: formulario, estado y opciones
+  estado.js          Datos compartidos, eventos internos y avisos
+  senal.js           Conexión con el servidor; reintenta sola si se cae
+  pares.js           Conexiones directas (WebRTC): VP9, audio RED, reconexión sin cortar
+  medios.js          Micrófono, compartir pantalla y capturas
+  chat.js            Chat de código y archivos (hasta 10 MB)
+  vista.js           Qué pantalla se ve, zoom, ventana flotante y pantalla completa
+pruebas/prueba.mjs   Prueba automática con varios aparatos simulados
+```
+
+## Probar en tu compu
+
+    npm install
+    npm run dev
+
+Necesita un archivo `.dev.vars` con `ROOM_KEY=prueba`. Entra a http://localhost:8787/#prueba
+
+## Prueba automática
+
+Usa tu Google Chrome instalado. Cierra antes `npm run dev`.
+
+    npm run prueba
+
+Con `CAPTURAS=1` guarda imágenes en `pruebas/capturas`.
+
+## Subirla (una sola vez)
+
+Necesitas una cuenta gratis en https://dash.cloudflare.com
+
+    npx wrangler login
+    npm run deploy
+    npx wrangler secret put ROOM_KEY
+
+En el último comando escribe una clave larga. Al desplegar verás la dirección (termina en .workers.dev).
+Enlace para compartir: `https://TU-DIRECCION/#TU-CLAVE`. Quien tenga ese enlace puede entrar.
+
+### Respaldo TURN (recomendado con datos móviles o Starlink)
+
+En el panel de Cloudflare: Realtime > TURN Server > crear una llave. Luego:
+
+    npx wrangler secret put TURN_KEY_ID
+    npx wrangler secret put TURN_KEY_API_TOKEN
+
+## Uso
+
+- Laptop: entra normal y usa audífonos. Comparte solo la ventana del editor.
+- Sin segundo monitor: pulsa «Flotante» sobre la pantalla de la otra y la ves encima de tu editor.
+- Celular: entra como «solo pantalla». Toca dos veces para acercar o gíralo.
+- «Señal mala» en Opciones baja la fluidez de lo que compartes para gastar menos.
+- En Opciones verás si la conexión es directa o por TURN y si tu compu frena el video.
+- El chat se borra al salir.
