@@ -13,11 +13,14 @@ const PANTALLA = {
 };
 const ZONA_MIN = { ancho: 320, alto: 180 };
 
-/** Recortar sin volver a dibujar solo existe en Chrome y Edge. */
-export const admiteZona = "MediaStreamTrackProcessor" in window && "MediaStreamTrackGenerator" in window;
+/** Recortar cuadro por cuadro solo existe en Chrome y Edge; si no está o falla, se recorta con un lienzo. */
+let recortarPorCuadros = "MediaStreamTrackProcessor" in window && "MediaStreamTrackGenerator" in window;
+export const admiteZona = "captureStream" in HTMLCanvasElement.prototype;
+const REVISAR_ZONA_MS = 3000;
 
 const previa = $("previa"); // se guarda la referencia: el panel puede mudarse a la ventana flotante
 let recorte = null;
+let relojZona = 0;
 
 export function prepararBotones() {
   // Los navegadores de celular no permiten compartir pantalla desde una página
@@ -94,7 +97,8 @@ const estadoPantalla = () => ({ tipo: "pantalla", activa: !!sala.pantalla, pausa
 async function actualizarEnvio() {
   const viejo = recorte;
   const conZona = !!(sala.pantalla && sala.zona);
-  if (conZona && !recorte) recorte = crearRecorte(sala.pantalla);
+  const nuevo = conZona && !recorte;
+  if (nuevo) recorte = recortarPorCuadros ? recorteDirecto(sala.pantalla) : recorteConLienzo();
   else if (conZona) recorte.repetir();
   else recorte = null;
   sala.envio = !sala.pantalla || sala.pausada ? null : recorte?.pista ?? sala.pantalla;
@@ -102,19 +106,68 @@ async function actualizarEnvio() {
   emitir("cambio");
   await ponerPistasEnTodos();
   if (viejo && viejo !== recorte) viejo.cerrar();
+  if (nuevo && recortarPorCuadros) vigilarZona();
+}
+
+/** Cuadros de pantalla que han salido hacia quienes miran, o null si nadie mira. */
+async function cuadrosEnviados() {
+  let total = null;
+  for (const par of sala.pares.values()) {
+    if (!par.quiereVideo || par.pc.connectionState !== "connected" || !par.video) continue;
+    total ??= 0;
+    (await par.video.sender.getStats().catch(() => [])).forEach((r) => { if (r.type === "outbound-rtp") total += r.framesEncoded ?? 0; });
+  }
+  return total;
+}
+
+/** Comprueba que la zona de verdad esté saliendo; si no, cambia de método sin que haya que hacer nada. */
+async function vigilarZona() {
+  clearTimeout(relojZona);
+  const vigilado = recorte;
+  const antes = await cuadrosEnviados();
+  relojZona = setTimeout(async () => {
+    if (!vigilado || recorte !== vigilado) return;
+    const ahora = await cuadrosEnviados();
+    if (recorte !== vigilado) return;
+    if (sala.pausada || antes === null || ahora === null) return vigilarZona(); // sin nadie mirando no se puede saber
+    if (ahora > antes) return;
+    registrar(`La zona no salía (${vigilado.resumen()}); cambio a lienzo`);
+    recortarPorCuadros = false;
+    recorte = null;
+    await actualizarEnvio();
+    vigilado.cerrar();
+  }, REVISAR_ZONA_MS);
+}
+
+/** Plan B: dibuja la zona en un lienzo. Gasta un poco más de procesador, pero no depende de funciones nuevas del navegador. */
+function recorteConLienzo() {
+  const lienzo = document.createElement("canvas");
+  const g = lienzo.getContext("2d", { alpha: false });
+  const dibujar = () => {
+    if (!previa.videoWidth) return;
+    const r = rectangulo(previa.videoWidth, previa.videoHeight);
+    if (lienzo.width !== r.width || lienzo.height !== r.height) Object.assign(lienzo, { width: r.width, height: r.height });
+    g.drawImage(previa, r.x, r.y, r.width, r.height, 0, 0, r.width, r.height);
+  };
+  dibujar();
+  const pista = lienzo.captureStream().getVideoTracks()[0];
+  pista.contentHint = "detail";
+  const reloj = setInterval(dibujar, 1000 / PANTALLA.video.frameRate.max);
+  return { pista, repetir: dibujar, resumen: () => "lienzo", cerrar() { clearInterval(reloj); pista.stop(); } };
 }
 
 /**
  * Pista con solo la zona elegida. Va por cuadros y no por temporizadores,
  * así que sigue fluida aunque la sala quede detrás de tu editor.
  */
-function crearRecorte(pista) {
+function recorteDirecto(pista) {
   const generador = new MediaStreamTrackGenerator({ kind: "video" });
   generador.contentHint = "detail";
   const escritor = generador.writable.getWriter();
   const lector = new MediaStreamTrackProcessor({ track: pista, maxBufferSize: 2 }).readable.getReader();
   let ultimo = null;
-  let lienzo = null; // plan B si este equipo no deja recortar el cuadro directamente
+  let lienzo = null; // si este equipo no deja recortar el cuadro directamente
+  const cuenta = { leidos: 0, escritos: 0, error: "" };
 
   function recortar(cuadro) {
     const r = rectangulo(cuadro.visibleRect.width, cuadro.visibleRect.height);
@@ -134,18 +187,24 @@ function crearRecorte(pista) {
   }
   function emitirCuadro(cuadro) {
     if (!sala.zona || escritor.desiredSize <= 0) return;
-    escritor.write(recortar(cuadro)).catch(() => {});
+    // Un cuadro malo no debe detener los siguientes
+    try {
+      escritor.write(recortar(cuadro)).then(() => cuenta.escritos++, (e) => (cuenta.error = e?.message));
+    } catch (e) {
+      cuenta.error = e.message;
+    }
   }
 
   (async () => {
     // Una pantalla quieta puede tardar en dar otro cuadro: se empieza con el que ya se ve
     if (previa.videoWidth) {
-      ultimo = new VideoFrame(previa, { timestamp: 0 });
-      emitirCuadro(ultimo);
+      try { ultimo = new VideoFrame(previa, { timestamp: 0 }); } catch (e) { cuenta.error = e.message; }
+      if (ultimo) emitirCuadro(ultimo);
     }
     for (;;) {
       const { value, done } = await lector.read();
       if (done) break;
+      cuenta.leidos++;
       ultimo?.close();
       ultimo = value;
       emitirCuadro(value);
@@ -154,6 +213,7 @@ function crearRecorte(pista) {
 
   return {
     pista: generador,
+    resumen: () => `leídos ${cuenta.leidos}, escritos ${cuenta.escritos}${cuenta.error ? `, ${cuenta.error}` : ""}`,
     repetir: () => ultimo && emitirCuadro(ultimo),
     cerrar() {
       lector.cancel().catch(() => {});

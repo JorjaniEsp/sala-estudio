@@ -402,10 +402,16 @@ try {
     const [r, g] = c.getImageData(v.videoWidth - 40, v.videoHeight - 40, 1, 1).data;
     return { ancho: v.videoWidth, alto: v.videoHeight, roja: r > 200 && g < 80 };
   }, A.id);
-  const esZona = await hasta(async () => { const z = await llegaZona(); return Math.abs(z.ancho - 640) < 12 && Math.abs(z.alto - 360) < 12 && z.roja; });
+  const esZona = await hasta(async () => { const z = await llegaZona(); return Math.abs(z.ancho - 640) < 12 && Math.abs(z.alto - 360) < 12 && z.roja; }, 20000);
   const z = await llegaZona();
   revisa("Con una zona elegida solo sale esa parte, a tamaño real", esZona, `${z.ancho}×${z.alto}`);
-  revisa("La zona sigue en vivo", await hasta(() => avanzaVideo(B, A.id), 6000));
+  const zonaViva = await hasta(() => avanzaVideo(B, A.id), 6000);
+  revisa("La zona sigue en vivo", zonaViva);
+  if (!esZona || !zonaViva) {
+    // Datos para entender la falla cuando ocurre en otro equipo (GitHub, por ejemplo)
+    console.log(`  Navegador: ${navegador.version()}`);
+    console.log((await A.evaluate(async () => (await import("/js/registro.js")).informe())).replace(/^/gm, "  "));
+  }
   await guardar(A, "zona");
   await A.evaluate(() => (window.__notificaciones = []));
   await tocar(B, 0.86, 0.83); // la marca roja, visto dentro de la zona
@@ -417,6 +423,22 @@ try {
   }));
   await A.click("#zona");
   revisa("Al quitar la zona vuelve la pantalla completa", await hasta(async () => (await llegaZona()).ancho === 1280));
+  // Si el recorte directo no entrega nada en algún equipo, la sala debe darse cuenta y usar el plan B
+  await A.evaluate(() => {
+    const Real = window.MediaStreamTrackGenerator;
+    if (Real) window.MediaStreamTrackGenerator = function (o) {
+      const g = new Real(o);
+      Object.defineProperty(g, "writable", { value: new WritableStream({ write: (c) => c.close() }) });
+      return g;
+    };
+  });
+  await A.evaluate(async () => (await import("/js/medios.js")).elegirZona({ x: 0.5, y: 0.5, ancho: 0.5, alto: 0.5 }));
+  revisa("Si un equipo no puede recortar directo, la zona sale igual con el plan B", await hasta(async () => {
+    const z = await llegaZona();
+    return Math.abs(z.ancho - 640) < 12 && z.roja && await avanzaVideo(B, A.id);
+  }, 20000));
+  await A.evaluate(async () => (await import("/js/medios.js")).elegirZona(null));
+  await hasta(async () => (await llegaZona()).ancho === 1280);
   revisa("«Así te ven» dice cómo le llega de verdad", await hasta(async () => /Compa: \d+×\d+ a \d+ fps/.test(await A.textContent("#panel-detalle")), 12000), await A.textContent("#panel-detalle"));
 
   /* Panel flotante de quien comparte */
