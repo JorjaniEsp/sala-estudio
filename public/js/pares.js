@@ -2,8 +2,9 @@
  * Conexiones directas (WebRTC) con cada aparato de la sala.
  * Regla fija: el aparato con id mayor es quien propone la conexión; así nunca chocan dos propuestas.
  */
-import { sala, emitir, avisar } from "./estado.js";
+import { sala, en, emitir, avisar } from "./estado.js";
 import { enviarSenal } from "./senal.js";
+import { registrar, guardarMuestra } from "./registro.js";
 
 const PERFILES = {
   nitido: { maxBitrate: 1_500_000, maxFramerate: 12 },
@@ -23,6 +24,10 @@ export function mandar(par, mensaje) {
 }
 export const mandarATodos = (mensaje) => sala.pares.forEach((par) => mandar(par, mensaje));
 
+export function mandarPuntero(par, datos) {
+  if (par.puntero?.readyState === "open" && par.puntero.bufferedAmount < 4096) par.puntero.send(JSON.stringify(datos));
+}
+
 /* ---------- las señales se procesan una por una, en orden ---------- */
 let fila = Promise.resolve();
 const enFila = (tarea) => (fila = fila.then(tarea).catch((e) => console.error(e)));
@@ -38,16 +43,22 @@ function crearPar(id, nombre, conexion = crypto.randomUUID()) {
     canal: null, audio: null, video: null,
     cola: [],            // candidatos que llegaron antes de tiempo
     activa: false,       // está compartiendo pantalla
+    pausada: false,      // tiene su pantalla en pausa
+    recibe: null,        // cómo le llega mi pantalla: { fps, ancho, alto }
+    puntero: null,       // canal rápido para el cursor: si se pierde un dato, no se repite
     quiereVideo: true,   // quiere recibir mi pantalla
     pedido: null,        // lo último que le pedí sobre su pantalla
     vista: null, sonido: null, entrante: null,
     bytes: 0, reloj: 0,
+    hablando: false,     // su voz se está escuchando ahora
+    senal: 0,            // 0 sin datos, 1 mala, 2 regular, 3 buena
+    previo: null,        // paquetes de la medición anterior
   };
   sala.pares.set(id, par);
 
   pc.onicecandidate = ({ candidate }) => candidate && enviarSenal(id, { candidato: candidate, conexion });
   pc.ontrack = ({ track }) => (track.kind === "audio" ? ponerSonido(par, track) : ponerVista(par, track));
-  pc.ondatachannel = ({ channel }) => prepararCanal(par, channel);
+  pc.ondatachannel = ({ channel }) => (channel.label === "puntero" ? prepararPuntero : prepararCanal)(par, channel);
   pc.onconnectionstatechange = () => vigilar(par);
   return par;
 }
@@ -58,6 +69,7 @@ async function proponer(par) {
   par.video = pc.addTransceiver("video", { direction: "sendrecv" });
   preferirCodecs(par);
   prepararCanal(par, pc.createDataChannel("datos"));
+  prepararPuntero(par, pc.createDataChannel("puntero", { ordered: false, maxRetransmits: 0 }));
   await ponerPistas(par);
   await pc.setLocalDescription();
   enviarSenal(par.id, { sdp: pc.localDescription, conexion: par.conexion });
@@ -83,6 +95,7 @@ export const despedirse = () => mandarATodos({ tipo: "adios" });
 
 /* ---------- reacción a la señal ---------- */
 function vigilar(par) {
+  registrar(`${par.nombre}: conexión ${par.pc.connectionState}`);
   emitir("cambio");
   clearTimeout(par.reloj);
   const estado = par.pc.connectionState;
@@ -97,6 +110,7 @@ async function reiniciar(par) {
   if (sala.pares.get(par.id) !== par || par.pc.connectionState === "connected") return;
   if (!par.ofrezco) return enviarSenal(par.id, { reiniciar: true });
   if (par.pc.signalingState !== "stable") await par.pc.setLocalDescription({ type: "rollback" }).catch(() => {});
+  registrar(`${par.nombre}: reintentando la ruta (ICE restart)`);
   par.pc.restartIce();
   await par.pc.setLocalDescription();
   enviarSenal(par.id, { sdp: par.pc.localDescription, conexion: par.conexion });
@@ -108,6 +122,7 @@ async function reiniciar(par) {
  */
 export function alEntrar(ice, presentes) {
   sala.ice = ice;
+  registrar(`Entré a la sala · ${presentes.length} aparato(s) · TURN ${ice.some((s) => [s.urls].flat().some((u) => u.startsWith("turn"))) ? "disponible" : "NO disponible"}`);
   const ids = new Set(presentes.map((p) => p.id));
   for (const par of sala.pares.values()) {
     par.pc.setConfiguration({ ...par.pc.getConfiguration(), iceServers: ice });
@@ -124,14 +139,19 @@ export function alEntrar(ice, presentes) {
   emitir("cambio");
 }
 
+const recientes = new Map(); // id -> cuándo se fue: recargar la página no cuenta como entrar de nuevo
+en("par-cerrado", (par) => recientes.set(par.id, Date.now()));
+
 export function alEntrarOtro({ id, nombre }) {
   const par = sala.pares.get(id);
   if (par) Object.assign(par, { presente: true, nombre });
+  else if (Date.now() - (recientes.get(id) ?? 0) > 60_000) emitir("entro", nombre);
 }
 
 export function alSalir(id) {
   const par = sala.pares.get(id);
   if (!par) return;
+  registrar(`${par.nombre}: el servidor dice que salió (conexión ${par.pc.connectionState})`);
   par.presente = false;
   // Si la conexión directa sigue viva, puede ser solo un corte del servidor: se espera
   if (par.pc.connectionState !== "connected") cerrarPar(id);
@@ -194,19 +214,27 @@ function ordenarCodecs(transceptor, tipo, primeros) {
   try { transceptor.setCodecPreferences([...codecs].sort((a, b) => rango(a) - rango(b))); } catch {}
 }
 
-export async function ponerPistas(par) {
+/**
+ * Los cambios de cada conexión van en fila y leen el estado al momento de aplicarse:
+ * dos ajustes a la vez se pisarían y el último podría perderse.
+ */
+const enFilaDe = (par, tarea) => (par.ajustes = (par.ajustes ?? Promise.resolve()).then(tarea).catch((e) => registrar(`${par.nombre}: ajuste fallido (${e.message})`)));
+
+export const ponerPistas = (par) => enFilaDe(par, async () => {
   await par.audio?.sender.replaceTrack(sala.visor ? null : sala.mic);
-  await par.video?.sender.replaceTrack(sala.pantalla);
-  await ajustar(par);
-}
+  await par.video?.sender.replaceTrack(sala.envio);
+  await aplicarAjustes(par);
+});
 export const ponerPistasEnTodos = () => Promise.all([...sala.pares.values()].map(ponerPistas));
 
+export const ajustar = (par) => enFilaDe(par, () => aplicarAjustes(par));
+export const ajustarTodos = () => sala.pares.forEach(ajustar);
+
 /** Voz primero; la pantalla conserva la nitidez y sacrifica fluidez. */
-export async function ajustar(par) {
+async function aplicarAjustes(par) {
   await cambiarEnvio(par.audio, { priority: "high", networkPriority: "high" });
   await cambiarEnvio(par.video, { ...PERFILES[sala.calidad], priority: "low", networkPriority: "low", active: par.quiereVideo }, "maintain-resolution");
 }
-export const ajustarTodos = () => sala.pares.forEach(ajustar);
 
 async function cambiarEnvio(transceptor, valores, degradacion) {
   if (!transceptor) return;
@@ -218,8 +246,10 @@ async function cambiarEnvio(transceptor, valores, degradacion) {
     await transceptor.sender.setParameters(parametros);
   } catch {
     // Algunos navegadores no aceptan la preferencia de degradación: se aplica el resto
-    delete parametros.degradationPreference;
-    await transceptor.sender.setParameters(parametros).catch(() => {});
+    const otros = transceptor.sender.getParameters();
+    if (!otros.encodings?.length) return;
+    Object.assign(otros.encodings[0], valores);
+    await transceptor.sender.setParameters(otros).catch(() => {});
   }
 }
 
@@ -228,7 +258,9 @@ function ponerSonido(par, pista) {
   par.sonido = new Audio();
   par.sonido.autoplay = true;
   par.sonido.srcObject = new MediaStream([pista]);
+  if (sala.salida) par.sonido.setSinkId?.(sala.salida).catch(() => {});
   par.sonido.play().catch(() => avisar("Toca la pantalla para oír"));
+  emitir("pista-audio", par, pista);
 }
 
 export const reanudarSonidos = () => sala.pares.forEach((p) => p.sonido?.paused && p.sonido.play().catch(() => {}));
@@ -254,37 +286,91 @@ function prepararCanal(par, canal) {
     if (typeof data !== "string") return emitir("binario", par, data);
     let m;
     try { m = JSON.parse(data); } catch { return; }
-    if (m.tipo === "adios") return cerrarPar(par.id);
+    if (m.tipo === "adios") { registrar(`${par.nombre} se despidió`); return cerrarPar(par.id); }
     emitir("mensaje", par, m);
   };
 }
 
-/* ---------- medición: datos usados y diagnóstico ---------- */
+function prepararPuntero(par, canal) {
+  par.puntero = canal;
+  canal.onmessage = ({ data }) => {
+    try { emitir("puntero", par, JSON.parse(data)); } catch {}
+  };
+}
+
+/* ---------- medición: datos usados, señal en ambos sentidos y diagnóstico ---------- */
 const LIMITES = { cpu: "procesador", bandwidth: "señal", other: "otro" };
 
 export async function medir() {
   let total = sala.bytesCerrados;
   const lineas = [];
+  const yo = { subida: null, fps: null, perdida: 0, limitado: false, senal: 3 };
+
   for (const par of sala.pares.values()) {
     const stats = await par.pc.getStats().catch(() => null);
     if (!stats) continue;
-    let ruta = "", envio = "";
+    const d = { ruta: "", rtt: null, subida: null, perdidos: 0, recibidos: 0, perdidaEnvio: 0, fps: null, codec: "", limite: "", llega: null };
     stats.forEach((r) => {
+      if (r.type === "inbound-rtp") { d.perdidos += r.packetsLost ?? 0; d.recibidos += r.packetsReceived ?? 0; }
+      if (r.type === "inbound-rtp" && r.kind === "video") d.llega = { fps: r.framesPerSecond ?? 0, ancho: r.frameWidth ?? 0, alto: r.frameHeight ?? 0 };
+      if (r.type === "remote-inbound-rtp") d.perdidaEnvio = Math.max(d.perdidaEnvio, r.fractionLost ?? 0);
       if (r.type === "transport") {
         par.bytes = (r.bytesSent ?? 0) + (r.bytesReceived ?? 0);
         const pareja = stats.get(r.selectedCandidatePairId);
         const local = pareja && stats.get(pareja.localCandidateId);
         const remoto = pareja && stats.get(pareja.remoteCandidateId);
-        if (local) ruta = [local, remoto].some((c) => c?.candidateType === "relay") ? "por TURN" : "directa";
+        if (local) d.ruta = [local, remoto].some((c) => c?.candidateType === "relay") ? "por TURN" : "directa";
+        d.rtt = pareja?.currentRoundTripTime ?? null;
+        d.subida = pareja?.availableOutgoingBitrate ?? null;
       }
-      if (r.type === "outbound-rtp" && r.kind === "video" && r.framesPerSecond) {
-        const codec = stats.get(r.codecId)?.mimeType.split("/")[1] ?? "?";
-        const limite = LIMITES[r.qualityLimitationReason];
-        envio = `envío ${codec} a ${Math.round(r.framesPerSecond)} fps${limite ? ` (frenado por ${limite})` : ""}`;
+      if (r.type === "outbound-rtp" && r.kind === "video" && r.framesPerSecond != null && par.quiereVideo && sala.envio) {
+        d.fps = Math.round(r.framesPerSecond);
+        d.codec = stats.get(r.codecId)?.mimeType.split("/")[1] ?? "?";
+        d.limite = LIMITES[r.qualityLimitationReason] ?? "";
       }
     });
     total += par.bytes;
-    lineas.push(`${par.nombre}: conexión ${ruta || "—"}${envio ? ` · ${envio}` : ""}`);
+    // Le cuento a quien comparte cómo me llega su pantalla de verdad
+    if (par.activa && par.pedido && d.llega) mandar(par, { tipo: "recibo", ...d.llega });
+
+    const compartiendo = d.fps != null;
+    const recibo = calificarRecibo(par, d.rtt, d.perdidos, d.recibidos);
+    const envio = calificarEnvio(d.perdidaEnvio, d.subida, compartiendo);
+    par.senal = par.pc.connectionState === "connected" ? Math.min(recibo, envio) : 0;
+
+    if (d.subida != null) yo.subida = Math.min(yo.subida ?? Infinity, d.subida);
+    if (compartiendo) yo.fps = Math.min(yo.fps ?? Infinity, d.fps);
+    yo.perdida = Math.max(yo.perdida, d.perdidaEnvio);
+    yo.limitado ||= d.limite === "señal";
+    yo.senal = Math.min(yo.senal, envio);
+
+    const demora = d.rtt == null ? "" : ` · ${Math.round(d.rtt * 1000)} ms`;
+    const envioTexto = compartiendo ? ` · envío ${d.codec} a ${d.fps} fps${d.limite ? ` (frenado por ${d.limite})` : ""}` : "";
+    lineas.push(`${par.nombre}: conexión ${d.ruta || "—"}${demora}${envioTexto}`);
+    guardarMuestra(`${par.nombre}: ${par.pc.connectionState} ${d.ruta || "-"} ${d.rtt == null ? "?" : Math.round(d.rtt * 1000)}ms`
+      + ` recibo ${recibo}/3 envío ${envio}/3 · subida ${d.subida == null ? "?" : (d.subida / 1e6).toFixed(2)} Mbps`
+      + ` · pérdida al enviar ${Math.round(d.perdidaEnvio * 100)}%${compartiendo ? ` · pantalla ${d.fps} fps${d.limite ? ` frenada por ${d.limite}` : ""}` : ""}`);
   }
+  sala.yo = sala.pares.size ? yo : null;
   return { total, diagnostico: lineas.join("\n") };
+}
+
+/** Lo que yo recibo: demora y paquetes perdidos desde la medición anterior. */
+function calificarRecibo(par, rtt, perdidos, recibidos) {
+  const antes = par.previo ?? { perdidos, recibidos };
+  par.previo = { perdidos, recibidos };
+  const dPerdidos = Math.max(0, perdidos - antes.perdidos), dRecibidos = Math.max(0, recibidos - antes.recibidos);
+  const perdida = dPerdidos + dRecibidos ? dPerdidos / (dPerdidos + dRecibidos) : 0;
+  if (rtt == null) return 0;
+  if (rtt < 0.15 && perdida < 0.02) return 3;
+  if (rtt < 0.4 && perdida < 0.08) return 2;
+  return 1;
+}
+
+/** Lo que yo envío: lo que la otra persona reporta perdido y, si comparto pantalla, mi velocidad de subida. */
+function calificarEnvio(perdida, subida, compartiendo) {
+  let nota = perdida > 0.08 ? 1 : perdida > 0.02 ? 2 : 3;
+  // Sin compartir, el navegador no mide toda la subida: solo se usa la pérdida
+  if (compartiendo && subida != null) nota = Math.min(nota, subida >= 1.2e6 ? 3 : subida >= 0.4e6 ? 2 : 1);
+  return nota;
 }

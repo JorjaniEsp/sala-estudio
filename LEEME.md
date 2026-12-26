@@ -9,14 +9,27 @@ Todo viaja directo entre los aparatos; el servidor solo los presenta.
 src/worker.ts        Servidor (Cloudflare): clave, máximo 4 aparatos, bloqueo tras 5 fallos, TURN
 public/index.html    La página
 public/estilo.css    Estilos (laptop, celular vertical y horizontal)
+public/manifest.webmanifest  Para instalarla como app en el celular
+public/_headers      Cabeceras de seguridad
 public/js/
   main.js            Entrada: formulario, estado y opciones
   estado.js          Datos compartidos, eventos internos y avisos
   senal.js           Conexión con el servidor; reintenta sola si se cae
   pares.js           Conexiones directas (WebRTC): VP9, audio RED, reconexión sin cortar
-  medios.js          Micrófono, compartir pantalla y capturas
-  chat.js            Chat de código y archivos (hasta 10 MB)
-  vista.js           Qué pantalla se ve, zoom, ventana flotante y pantalla completa
+  audio.js           Micrófono: silenciar (Ctrl+D), elegir aparato, nivel de voz y quién habla
+  medios.js          Compartir pantalla: completa o una zona, pausa y capturas
+  panel.js           «Así te ven»: mi pantalla, el cursor de quien mira y la ventana flotante
+  senalar.js         Señalar un punto de la pantalla de la otra persona y recibirlo con recorte
+  reacciones.js      Reacciones rápidas y texto corto
+  avisos.js          Alertas: en la sala, en el panel flotante o como notificación de Windows
+  historial.js       Lo conversado: sobrevive a recargar y se guarda como apuntes para Obsidian
+  zip.js             Arma el .zip de los apuntes
+  chat.js            Chat de código y archivos (hasta 10 MB), con confirmación de entrega
+  sintaxis.js        Colores de sintaxis del chat
+  iconos.js          Íconos de los botones
+  vista.js           Qué pantalla se ve, ventana flotante (con zoom en Chrome) y pantalla completa
+  zoom.js            Zoom con doble toque, pellizco, rueda y botones
+  registro.js        Registro de eventos y mediciones para «Copiar diagnóstico» (no guarda clave ni chat)
 pruebas/prueba.mjs   Prueba automática con varios aparatos simulados
 ```
 
@@ -60,4 +73,12 @@ En el panel de Cloudflare: Realtime > TURN Server > crear una llave. Luego:
 - Celular: entra como «solo pantalla». Toca dos veces para acercar o gíralo.
 - «Señal mala» en Opciones baja la fluidez de lo que compartes para gastar menos.
 - En Opciones verás si la conexión es directa o por TURN y si tu compu frena el video.
-- El chat se borra al salir.
+- Chat: Enter envía, Shift+Enter hace salto de línea. Puedes arrastrar o pegar archivos.
+- Celular: en Opciones puedes instalarla como app, sin las barras del navegador.
+- Chat: doble clic en un código lo copia; los largos tienen «Expandir». Arrastra el borde del chat para cambiar su tamaño.
+- Arriba, «Tú» muestra tu propia señal de subida. Si algo falla, Opciones → «Copiar diagnóstico».
+- Señalar: clic sobre la pantalla de la otra (en el celular, mantener presionado). Dos clics acercan.
+- Al compartir: «Elegir zona» envía solo esa parte, «Pausar» congela lo que ven y «Encima del editor» deja el panel flotando.
+- Pantalla completa: activa «No molestar» en Windows. Los avisos te siguen llegando por el panel flotante.
+- Opciones → «Guardar apuntes» baja un .zip; descomprímelo dentro de tu bóveda de Obsidian.
+- El chat aguanta recargar la página y se borra con «Salir de la sala».

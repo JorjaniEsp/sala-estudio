@@ -25,11 +25,16 @@ export const sala = {
   miId: idDePestana(),
   visor: false,        // aparato solo para mirar: sin micrófono ni sonido
   mic: null,           // pista de micrófono
-  pantalla: null,      // pista de la pantalla que comparto
+  pantalla: null,      // pista original de la pantalla que comparto
+  envio: null,         // pista que sale de verdad: la original, solo la zona, o nada en pausa
+  zona: null,          // parte que comparto, en fracciones: { x, y, ancho, alto }
+  pausada: false,      // los demás ven la última imagen
   calidad: "nitido",
+  salida: "",          // altavoz o audífono elegido para el sonido
   ice: [],             // servidores STUN/TURN
   pares: new Map(),    // id -> conexión con otro aparato
   bytesCerrados: 0,    // datos de conexiones que ya terminaron
+  yo: null,            // mi propia señal de subida: { subida, fps, perdida, limitado, senal }
 };
 
 /* Eventos internos: así los módulos se avisan sin depender unos de otros. */
@@ -42,14 +47,15 @@ export function emitir(evento, ...args) {
   for (const fn of oyentes.get(evento) ?? []) fn(...args);
 }
 
-export function avisar(texto) {
+export function avisar(texto, duracion = 3500) {
   const aviso = document.createElement("div");
   aviso.textContent = texto;
   $("avisos").append(aviso);
-  setTimeout(() => aviso.remove(), 3500);
+  setTimeout(() => aviso.remove(), duracion);
 }
 
-export function ponerEstado(texto, bien = false) {
-  $("estado").textContent = texto;
+/** Texto o lista de elementos para la línea de estado de arriba. */
+export function ponerEstado(contenido, bien = false) {
+  $("estado").replaceChildren(...[contenido].flat());
   $("punto").classList.toggle("bien", bien);
 }

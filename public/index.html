@@ -5,8 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#101318">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sala">
 <title>Sala de estudio</title>
-<link rel="icon" href="data:,">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-180.png">
 <link rel="stylesheet" href="estilo.css">
 <script type="module" src="js/main.js"></script>
 </head>
@@ -23,7 +29,7 @@
 <main id="sala" hidden>
   <header id="arriba">
     <span id="punto" aria-hidden="true"></span>
-    <span id="estado" role="status">Conectando…</span>
+    <div id="estado" role="status">Conectando…</div>
     <span id="datos" title="Datos usados en esta sesión">0 MB</span>
   </header>
 
@@ -35,23 +41,36 @@
         <p id="vacio-titulo">Nadie está compartiendo</p>
         <p id="vacio-ayuda"></p>
       </div>
+      <p id="en-pausa" hidden>Pantalla en pausa</p>
+      <div id="mi-pantalla" hidden>
+        <div class="panel-cabeza"><strong id="panel-titulo">Así te ven</strong><span id="panel-detalle" class="nota"></span></div>
+        <div id="marco"><video id="previa" autoplay muted playsinline></video><div id="marca-zona" hidden></div></div>
+        <div id="panel-alerta" hidden></div>
+        <div class="panel-botones">
+          <button id="pausar" type="button" data-icono="pausa"><span>Pausar</span></button>
+          <button id="zona" type="button" data-icono="zona"><span>Elegir zona</span></button>
+          <button id="flotar-panel" type="button" data-icono="flotante" title="Encima del editor"><span>Encima del editor</span></button>
+        </div>
+      </div>
       <div id="zoom" hidden>
-        <button id="menos" class="solo-mouse" aria-label="Alejar">−</button>
-        <button id="ajustar">Ajustar</button>
-        <button id="mas" class="solo-mouse" aria-label="Acercar">+</button>
-        <button id="flotante" hidden>Flotante</button>
-        <button id="completa">Pantalla completa</button>
+        <button id="menos" class="solo-mouse" data-icono="menos" title="Alejar" aria-label="Alejar"></button>
+        <button id="ajustar" data-icono="ajustar" title="Ajustar a la pantalla" aria-label="Ajustar a la pantalla"></button>
+        <button id="mas" class="solo-mouse" data-icono="mas" title="Acercar" aria-label="Acercar"></button>
+        <button id="flotante" data-icono="flotante" title="Ventana flotante: ver encima de tu editor" aria-label="Ventana flotante" hidden></button>
+        <button id="completa" data-icono="maximizar" title="Pantalla completa" aria-label="Pantalla completa"></button>
       </div>
     </section>
 
-    <aside id="chat" aria-label="Chat de código">
-      <header><strong>Chat de código</strong><button id="cerrar-chat" type="button" aria-label="Cerrar chat">✕</button></header>
-      <div id="mensajes"><p class="guia">Pega código, una imagen o arrastra un archivo.</p></div>
+    <aside id="chat" aria-label="Chat">
+      <div id="tirador" title="Arrastra para cambiar el tamaño · doble clic para el normal" aria-hidden="true"></div>
+      <header><strong>Chat</strong><button id="cerrar-chat" type="button" class="icono-boton" data-icono="cerrar" aria-label="Cerrar chat"></button></header>
+      <div id="mensajes"><p class="guia">Pega código, una imagen o arrastra un archivo aquí.</p></div>
       <form id="envio">
-        <textarea id="texto" rows="3" placeholder="Pega código aquí" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Código para enviar"></textarea>
+        <textarea id="texto" rows="3" placeholder="Escribe o pega código" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Mensaje o código"></textarea>
         <div class="fila">
-          <label class="boton">Archivo<input id="archivo" type="file" hidden></label>
-          <button class="principal">Enviar</button>
+          <label class="icono-boton" data-icono="adjuntar" title="Enviar archivo"><input id="archivo" type="file" multiple hidden></label>
+          <span class="pista">Enter envía · Shift+Enter nueva línea</span>
+          <button class="icono-boton principal" data-icono="enviar" aria-label="Enviar" title="Enviar"></button>
         </div>
       </form>
     </aside>
@@ -60,14 +79,34 @@
   <div id="avisos" aria-live="polite"></div>
 
   <footer id="barra">
-    <button id="mic"><i aria-hidden="true">🎤</i><span>Micrófono</span></button>
-    <button id="compartir"><i aria-hidden="true">🖥️</i><span>Compartir</span></button>
-    <button id="captura" hidden><i aria-hidden="true">📸</i><span>Captura</span></button>
-    <button id="abrir-chat"><i aria-hidden="true">💬</i><span>Chat</span><b id="nuevos" hidden></b></button>
-    <button id="abrir-opciones"><i aria-hidden="true">⚙️</i><span>Opciones</span></button>
+    <div id="mic-grupo" class="grupo">
+      <button id="mic" class="redondo" data-icono="mic" aria-label="Silenciar"></button>
+      <button id="mic-menu" class="lengueta" data-icono="arriba" title="Elegir micrófono y sonido" aria-label="Elegir micrófono y sonido"></button>
+    </div>
+    <button id="compartir" class="redondo" data-icono="pantalla" title="Compartir pantalla" aria-label="Compartir pantalla"></button>
+    <button id="captura" class="redondo" data-icono="captura" title="Enviar captura nítida al chat" aria-label="Enviar captura" hidden></button>
+    <button id="abrir-reacciones" class="redondo" data-icono="reaccion" title="Reacciones y texto rápido" aria-label="Reacciones y texto rápido"></button>
+    <button id="abrir-chat" class="redondo" data-icono="chat" title="Chat" aria-label="Chat"><b id="nuevos" hidden></b></button>
+    <button id="abrir-opciones" class="redondo" data-icono="ajustes" title="Opciones" aria-label="Opciones"></button>
   </footer>
 
-  <div id="opciones" hidden>
+  <div id="menu-audio" class="menu" hidden>
+    <p class="titulo">Audio</p>
+    <label>Micrófono <select id="lista-mic"></select></label>
+    <label id="fila-salida">Sonido <select id="lista-salida"></select></label>
+    <p id="mic-actual" class="nota"></p>
+  </div>
+
+  <div id="menu-reacciones" class="menu" hidden>
+    <div id="lista-reacciones"></div>
+    <form id="rapido" class="fila">
+      <input id="texto-rapido" maxlength="200" placeholder="O escribe algo corto" autocomplete="off" aria-label="Texto rápido">
+      <button class="icono-boton principal" data-icono="enviar" aria-label="Enviar" title="Enviar"></button>
+    </form>
+  </div>
+
+  <div id="opciones" class="menu" hidden>
+    <p class="titulo">Opciones</p>
     <label>Calidad de lo que compartes
       <select id="calidad">
         <option value="nitido">Nítido</option>
@@ -75,9 +114,21 @@
       </select>
     </label>
     <label class="fila"><input id="recibir" type="checkbox" checked> Ver pantallas</label>
-    <p id="diagnostico"></p>
+    <button id="guardar-sesion" type="button">Guardar apuntes (.zip para Obsidian)</button>
+    <button id="permitir-avisos" type="button" hidden>Permitir notificaciones</button>
+    <button id="instalar" type="button" hidden>Instalar como app</button>
+    <p id="instalar-ios" class="nota" hidden>Para usarla como app: en Safari toca Compartir → «Añadir a pantalla de inicio».</p>
+    <p id="diagnostico" class="nota"></p>
+    <button id="copiar-diagnostico" type="button">Copiar diagnóstico</button>
     <button id="salir" type="button">Salir de la sala</button>
   </div>
+
+  <div id="soltar" hidden><p>Suelta para enviar al chat</p></div>
+
+  <dialog id="codigo-grande">
+    <header><span class="autor"></span><span class="acciones"><button id="copiar-grande" type="button" class="chico">Copiar</button><button id="cerrar-grande" type="button" class="icono-boton" data-icono="cerrar" aria-label="Cerrar"></button></span></header>
+    <pre title="Doble clic para copiar"></pre>
+  </dialog>
 </main>
 </body>
 </html>

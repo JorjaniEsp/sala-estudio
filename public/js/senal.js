@@ -1,5 +1,6 @@
 /** Conexión con el servidor: entrar a la sala e intercambiar señales. Reintenta sola si se cae. */
 import { sala } from "./estado.js";
+import { registrar } from "./registro.js";
 
 const ESPERA_MIN = 1000;
 const ESPERA_MAX = 15000;
@@ -64,6 +65,7 @@ function abrir() {
     let m;
     try { m = JSON.parse(data); } catch { return; }
     if (m.tipo === "bienvenida") espera = ESPERA_MIN;
+    if (m.tipo === "entro" || m.tipo === "salio") registrar(`Servidor: ${m.tipo} ${m.nombre ?? ""}`.trim());
     manejadores[m.tipo]?.(m);
   };
 
@@ -71,6 +73,7 @@ function abrir() {
     if (este !== ws) return;
     clearInterval(latido);
     if (!activa) return;
+    registrar(`Servidor desconectado (código ${e.code})`);
     if (e.code >= 4000 && e.code < 4100) {
       activa = false;
       manejadores.rechazo?.(e.code);
