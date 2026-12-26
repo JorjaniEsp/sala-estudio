@@ -1,0 +1,7 @@
+{
+  "identifier": "sala",
+  "description": "Lo único que la sala publicada puede pedirle a la app",
+  "windows": ["sala"],
+  "remote": { "urls": ["https://sala-estudio.jor-estudio.workers.dev/*"] },
+  "permissions": ["allow-info", "allow-estado", "allow-clic", "allow-cursor", "allow-avisar", "allow-compacta"]
+}

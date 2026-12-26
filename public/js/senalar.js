@@ -3,6 +3,8 @@ import { sala, en, emitir } from "./estado.js";
 import { mandar, mandarPuntero } from "./pares.js";
 import { cuadroActual } from "./medios.js";
 import { alertar } from "./avisos.js";
+import { sonar } from "./audio.js";
+import { marcarEnPantalla } from "./escritorio.js";
 
 const RECORTE = { ancho: 480, alto: 270 };
 const CADA_CURSOR_MS = 60;
@@ -49,6 +51,7 @@ en("mensaje", async (par, m) => {
   par.ultimaSenal = ahora;
   const lugar = aMiPantalla(m);
   emitir("senalado", par, lugar);
+  if (await marcarEnPantalla(par, lugar)) return sonar(); // en la app ya se ve en el lugar exacto
   const imagen = await recortarAlrededor(lugar).catch(() => null);
   alertar(`${par.nombre} señala aquí`, { imagen });
 });

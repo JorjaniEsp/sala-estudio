@@ -6,6 +6,7 @@ import { crearZoom } from "./zoom.js";
 import { registrar } from "./registro.js";
 import { senalar, moverCursor } from "./senalar.js";
 import { REACCIONES, reaccionar } from "./reacciones.js";
+import { enApp, compactar } from "./escritorio.js";
 
 const escenario = $("escenario");
 let elegida = null;       // id de la pantalla que estoy mirando
@@ -106,8 +107,9 @@ $("ajustar").onclick = zoom.reiniciar;
 
 /* ---------- ventana flotante: ver la pantalla encima de tu editor, con zoom ---------- */
 const conZoom = "documentPictureInPicture" in window;
-$("flotante").hidden = esMovil || !(conZoom || document.pictureInPictureEnabled);
+$("flotante").hidden = esMovil || !(enApp || conZoom || document.pictureInPictureEnabled);
 $("flotante").onclick = async () => {
+  if (enApp) return ventanaPequena(!pequena);
   if (flotante) return flotante.close();
   if (document.pictureInPictureElement) return document.exitPictureInPicture().catch(() => {});
   const video = videoVisible();
@@ -121,6 +123,16 @@ $("flotante").onclick = async () => {
     avisar("No se pudo abrir la ventana flotante");
   }
 };
+
+/** En la app la propia ventana se hace pequeña y se queda encima; todo sigue funcionando igual. */
+let pequena = false;
+function ventanaPequena(si) {
+  if (pequena === si) return;
+  pequena = si;
+  $("sala").classList.toggle("limpia", si);
+  marcarFlotante(si);
+  compactar(si);
+}
 
 async function abrirFlotanteConZoom(origen) {
   flotante = await documentPictureInPicture.requestWindow({ width: 720, height: 420 });
@@ -194,6 +206,7 @@ new MutationObserver(() => {
   $("completa").title = limpia ? "Salir de pantalla completa" : "Pantalla completa";
   $("completa").setAttribute("aria-label", $("completa").title);
   if (!limpia && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (!limpia) ventanaPequena(false);
 }).observe($("sala"), { attributes: true, attributeFilter: ["class"] });
 document.addEventListener("fullscreenchange", () => {
   if (!document.fullscreenElement && $("sala").classList.contains("limpia")) pantallaCompleta(false);

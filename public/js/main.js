@@ -7,6 +7,7 @@ import { pedirMicrofono, prepararAudio } from "./audio.js";
 import { prepararBotones } from "./medios.js";
 import { abrirChat, restaurarChat } from "./chat.js";
 import "./panel.js";
+import "./escritorio.js";
 import { alertar, pedirPermiso } from "./avisos.js";
 import { guardarSesion, haySinGuardar, olvidar } from "./historial.js";
 import { pintarPantallas } from "./vista.js";
@@ -63,6 +64,7 @@ alRecibir({
     $("sala").hidden = true;
     $("entrada").hidden = false;
     $("error").textContent = MOTIVOS[codigo] ?? "No se pudo entrar.";
+    emitir("cambio");
   },
 });
 

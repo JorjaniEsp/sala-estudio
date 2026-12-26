@@ -73,6 +73,7 @@ function pintarMicrofono() {
   const texto = encendido ? `Silenciar (Ctrl+D) · ${nombreDe(sala.mic)}` : "Activar micrófono (Ctrl+D)";
   boton.title = texto;
   boton.setAttribute("aria-label", texto);
+  emitir("microfono");
   $("mic-actual").textContent = sala.mic ? `${encendido ? "Te escuchan por" : "Silenciado ·"} ${nombreDe(sala.mic)}` : "";
 }
 

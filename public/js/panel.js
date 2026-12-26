@@ -6,6 +6,7 @@ import { $, sala, en, avisar } from "./estado.js";
 import { pausar, elegirZona, admiteZona } from "./medios.js";
 import { marcarPanelFlotando } from "./avisos.js";
 import { ponerIcono } from "./iconos.js";
+import { enApp } from "./escritorio.js";
 
 // Referencias fijas: al mudarse a la ventana flotante, estos elementos dejan de estar en la página
 const panel = $("mi-pantalla"), hogar = panel.parentElement;
@@ -148,7 +149,7 @@ en("alerta", ({ titulo, cuerpo, imagen: recorte }) => {
 });
 
 /* ---------- ventana flotante ---------- */
-botonFlotar.hidden = !("documentPictureInPicture" in window);
+botonFlotar.hidden = enApp || !("documentPictureInPicture" in window); // la app ya marca sobre la pantalla real
 botonFlotar.onclick = async () => {
   if (ventana) return ventana.close();
   try {

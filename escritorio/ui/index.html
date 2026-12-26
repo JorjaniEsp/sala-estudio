@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Sala de estudio</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; height: 100vh; display: grid; place-content: center; text-align: center; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; background: #0f1216; color: #9aa3b2; }
+  strong { color: #e8eaed; font-size: 18px; font-weight: 600; }
+  p { margin: 6px 0 0; }
+</style>
+<div><strong id="titulo">Abriendo la sala…</strong><p id="detalle">&nbsp;</p></div>
+<script>
+  // Espera a tener internet antes de abrir la sala: así nunca te quedas en una página de error
+  const { url } = window.__SALA_APP__;
+  async function abrir() {
+    try {
+      await fetch(url, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(10000) });
+      location.replace(url);
+    } catch {
+      titulo.textContent = "Sin conexión";
+      detalle.textContent = "Entro apenas vuelva tu internet.";
+      setTimeout(abrir, 2500);
+    }
+  }
+  const titulo = document.getElementById("titulo"), detalle = document.getElementById("detalle");
+  addEventListener("online", () => location.reload());
+  abrir();
+</script>
+</html>

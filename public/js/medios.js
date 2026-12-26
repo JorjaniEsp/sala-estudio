@@ -4,6 +4,7 @@ import { mandar, mandarATodos, ponerPistasEnTodos, ajustar } from "./pares.js";
 import { enviarArchivo } from "./chat.js";
 import { ponerIcono } from "./iconos.js";
 import { registrar } from "./registro.js";
+import { enApp } from "./escritorio.js";
 
 const PANTALLA = {
   // 1200 de alto: las laptops 16:10 se envían sin reducir y el texto no se emborrona
@@ -11,6 +12,8 @@ const PANTALLA = {
   audio: false,
   selfBrowserSurface: "exclude", // no ofrece la pestaña de la sala: evita el efecto túnel
 };
+// En la app conviene la pantalla completa: la sala no sale en ella y los clics caen exactos
+if (enApp) PANTALLA.video.displaySurface = "monitor";
 const ZONA_MIN = { ancho: 320, alto: 180 };
 
 /** Recortar cuadro por cuadro solo existe en Chrome y Edge; si no está o falla, se recorta con un lienzo. */
@@ -46,7 +49,7 @@ async function compartir() {
   marcarCompartir(true);
   const { width, height, displaySurface } = pista.getSettings();
   registrar(`Empecé a compartir ${displaySurface ?? "pantalla"} ${width}x${height}`);
-  if (displaySurface === "monitor") avisar("Se ve todo, también tus notificaciones: activa «No molestar» en Windows", 8000);
+  if (displaySurface === "monitor") avisar(enApp ? "Se ve todo menos la sala. Activa «No molestar» en Windows para ocultar tus notificaciones" : "Se ve todo, también tus notificaciones: activa «No molestar» en Windows", 8000);
   await actualizarEnvio();
 }
 

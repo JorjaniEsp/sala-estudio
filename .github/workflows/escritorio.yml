@@ -1,0 +1,73 @@
+# Compila la app de Windows, la prueba y publica el instalador en Releases.
+name: App de escritorio
+
+on:
+  push:
+    branches: [main]
+    paths: ["escritorio/**", ".github/workflows/escritorio.yml"]
+  workflow_dispatch: # botón para compilar a mano desde GitHub
+
+concurrency:
+  group: escritorio
+  cancel-in-progress: true
+
+permissions:
+  contents: write # solo para subir el instalador a Releases
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  instalador:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: escritorio
+
+      - name: Pruebas del código
+        working-directory: escritorio
+        run: cargo test --locked
+
+      - name: Compilar el instalador
+        working-directory: escritorio
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+
+      - name: Probar las marcas sobre la pantalla
+        working-directory: escritorio
+        run: |
+          codigo=0
+          ./target/release/sala-estudio.exe --probar informe.txt || codigo=$?
+          cat informe.txt
+          exit $codigo
+
+      # Informativa: si algo del servidor de GitHub la hace fallar, el instalador igual se publica
+      - name: Probar la app completa
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          npm ci
+          node escritorio/pruebas/real.mjs escritorio/target/release/sala-estudio.exe
+
+      - name: Publicar el instalador
+        working-directory: escritorio
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./tauri.conf.json').version ?? require('fs').readFileSync('Cargo.toml','utf8').match(/^version = \"(.+)\"/m)[1]")
+          archivo="Sala-de-estudio-$version-instalador.exe"
+          cp target/release/bundle/nsis/*-setup.exe "$archivo"
+          if gh release view "app-v$version" > /dev/null 2>&1; then
+            gh release upload "app-v$version" "$archivo" --clobber
+          else
+            gh release create "app-v$version" "$archivo" --target "$GITHUB_SHA" --title "App de escritorio $version" --notes "Descarga el archivo .exe y ábrelo. Si Windows avisa que protegió tu PC: Más información > Ejecutar de todas formas."
+          fi

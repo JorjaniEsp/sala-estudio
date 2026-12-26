@@ -1,9 +1,10 @@
 /** Alertas importantes (señales, reacciones, alguien entró): dentro de la sala, en el panel flotante o como notificación del sistema. */
 import { $, emitir, esMovil } from "./estado.js";
 import { sonar } from "./audio.js";
+import { enApp, avisarEncima } from "./escritorio.js";
 
 const DURACION_MS = 6000;
-const admite = "Notification" in window && !esMovil;
+const admite = "Notification" in window && !esMovil && !enApp; // la app muestra los suyos
 let panelFlotando = false;
 
 /** ¿La persona está mirando otra ventana? */
@@ -33,7 +34,9 @@ export function alertar(titulo, { cuerpo = "", imagen = null } = {}) {
 
   emitir("alerta", { titulo, cuerpo, imagen });
   sonar();
-  if (lejos() && !panelFlotando) notificarSistema(titulo, cuerpo, imagen);
+  if (!lejos() || panelFlotando) return;
+  if (enApp) avisarEncima(titulo, cuerpo);
+  else notificarSistema(titulo, cuerpo, imagen);
 }
 
 function notificarSistema(titulo, cuerpo, imagen) {

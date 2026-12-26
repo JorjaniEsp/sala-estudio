@@ -102,10 +102,26 @@ function pantallaFalsa() {
   };
 }
 
-async function entrar(nombre, { movil = false, clave = CLAVE, esperarSala = true } = {}) {
+/** Imita la app de escritorio: anota lo que la página le pide. */
+function appFalsa() {
+  window.__SALA_APP__ = { version: "1.0.0" };
+  window.__pedidos = [];
+  window.__puedeMarcar = true;
+  window.__TAURI_INTERNALS__ = {
+    invoke: async (funcion, datos) => {
+      window.__pedidos.push({ funcion, ...datos });
+      if (funcion === "info") return { version: "1.0.0", atajos: { silenciar: "Ctrl+Shift+M", pausar: "Ctrl+Alt+P", sala: "" } };
+      if (funcion === "clic") return window.__puedeMarcar;
+      return funcion === "estado" ? [] : null;
+    },
+  };
+}
+
+async function entrar(nombre, { movil = false, clave = CLAVE, esperarSala = true, app = false } = {}) {
   const { defaultBrowserType, ...telefono } = devices["Pixel 7"];
   const contexto = await navegador.newContext({ permissions: ["microphone", "clipboard-read", "clipboard-write"], ...(movil ? telefono : { viewport: { width: 1280, height: 720 } }) });
   await contexto.addInitScript(pantallaFalsa);
+  if (app) await contexto.addInitScript(appFalsa);
   const pagina = await contexto.newPage();
   pagina.on("pageerror", (e) => errores.push(`${nombre}: ${e.message}`));
   pagina.on("console", (m) => m.type() === "error" && errores.push(`${nombre}: ${m.text()}`));
@@ -313,11 +329,11 @@ try {
   /* Señalar: Jor está en su editor */
   const avisosDe = (p) => p.evaluate(() => window.__notificaciones);
   const lejos = (p, si) => p.evaluate((si) => (document.hasFocus = () => !si), si);
-  const tocar = async (p, x, y, veces = 1) => {
+  const tocar = async (p, x, y, veces = 1, de = A) => {
     const lugar = await p.evaluate(([x, y, id]) => {
       const v = __prueba.sala.pares.get(id).vista, r = v.getBoundingClientRect(), k = Math.min(r.width / v.videoWidth, r.height / v.videoHeight);
       return { x: r.x + r.width / 2 + (x - 0.5) * v.videoWidth * k, y: r.y + r.height / 2 + (y - 0.5) * v.videoHeight * k };
-    }, [x, y, A.id]);
+    }, [x, y, de.id]);
     await p.mouse.move(lugar.x - 5, lugar.y);
     await p.mouse.move(lugar.x, lugar.y);
     if (veces) await p.mouse.click(lugar.x, lugar.y, { clickCount: veces });
@@ -538,6 +554,43 @@ try {
   /* 11. Alguien se va de verdad */
   await C.context().close();
   revisa("Al cerrar el celular, desaparece de la sala", await hasta(() => A.evaluate((id) => !__prueba.sala.pares.has(id), C.id), 20000));
+
+  /* App de escritorio: la misma página, con el puente a Windows */
+  await A.click("#compartir"); // A deja de compartir
+  const G = await entrar("Escritorio", { app: true });
+  const pedidos = (funcion) => G.evaluate((f) => window.__pedidos.filter((p) => p.funcion === f), funcion);
+  const ultimoEstado = async () => (await pedidos("estado")).at(-1)?.estado;
+  await hasta(async () => (await conectados(G)) === 2);
+  revisa("App: sabe que entré y que el micrófono está abierto", await hasta(async () => { const e = await ultimoEstado(); return e?.enSala && e.microfono === true && e.comparte === null; }));
+  revisa("App: muestra los atajos en Opciones", (await G.textContent("#atajos-app")) === "Desde cualquier programa: Ctrl+Shift+M para silenciarte · Ctrl+Alt+P para pausar tu pantalla");
+  await G.click("#compartir");
+  revisa("App: sabe qué comparto", await hasta(async () => (await ultimoEstado())?.comparte?.ancho === 1280));
+  await hasta(() => avanzaVideo(B, G.id));
+  await tocar(B, 0.3, 0.3, 1, G);
+  const cerca = (n) => Math.abs(n - 0.3) < 0.02;
+  revisa("App: el clic llega a la pantalla real, en su lugar y sin tarjeta repetida", await hasta(async () => { const c = (await pedidos("clic"))[0]; return c && cerca(c.x) && cerca(c.y) && c.nombre === "Compa"; }, 5000)
+    && !(await G.locator(".alerta", { hasText: "señala aquí" }).count()), JSON.stringify((await pedidos("clic"))[0]));
+  revisa("App: el cursor también", (await pedidos("cursor")).some((c) => c.punto && cerca(c.punto[0])));
+  await G.evaluate(() => (window.__puedeMarcar = false));
+  await espera(500);
+  await tocar(B, 0.6, 0.6, 1, G);
+  revisa("App: si no se puede marcar encima, sale la tarjeta de siempre", await hasta(async () => (await G.locator(".alerta", { hasText: "señala aquí" }).count()) === 1, 5000));
+  await G.evaluate(() => ["silenciar", "pausar"].forEach((detail) => dispatchEvent(new CustomEvent("escritorio", { detail }))));
+  revisa("App: los atajos silencian y pausan", await hasta(async () => { const e = await ultimoEstado(); return e.microfono === false && e.pausada; }, 3000));
+  await lejos(G, true);
+  await B.evaluate(async () => (await import("/js/reacciones.js")).reaccionar("pregunta"));
+  revisa("App: los avisos salen encima del editor, no como notificación", await hasta(async () => (await pedidos("avisar")).some((a) => a.cuerpo === "Tengo una pregunta"), 5000) && (await avisosDe(G)).length === 0);
+  await lejos(G, false);
+  await G.click("#compartir");
+  await A.click("#compartir");
+  await hasta(() => avanzaVideo(G, A.id));
+  await G.click("#escenario");
+  await G.click("#flotante");
+  revisa("App: la ventana se hace pequeña y encima", await hasta(async () => (await pedidos("compacta")).at(-1)?.si === true && await G.evaluate(() => document.getElementById("sala").classList.contains("limpia")), 3000));
+  await G.click("#escenario");
+  await G.click("#flotante");
+  revisa("App: y vuelve a su tamaño", await hasta(async () => (await pedidos("compacta")).at(-1)?.si === false && await G.isVisible("#barra"), 3000));
+  await G.context().close();
 
   /* 12. Clave incorrecta y bloqueo */
   const intentos = [];
